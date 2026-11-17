@@ -1,0 +1,30 @@
+{
+  "name": "bullmq-learning",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon server.js",
+    "worker": "nodemon workers/worker.js",
+    "schedule": "node sheduler/schedule.js",
+    "rate-worker": "nodemon workers/rateLimitWorker.js",
+    "priority-worker": "nodemon workers/priorityWorker.js",
+    "order-worker": "nodemon workers/orderWorker.js",
+    "error-worker": "nodemon workers/errorWorker.js",
+    "cleanup-worker": "nodemon workers/cleanupWorker.js",
+    "idempotency-worker": "nodemon workers/idempotencyWorker.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "bullmq": "^6.7.3",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "ioredis": "^6.0.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
