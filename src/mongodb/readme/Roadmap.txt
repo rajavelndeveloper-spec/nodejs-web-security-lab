@@ -1,0 +1,80 @@
+MongoDB – Complete Learning Roadmap
+Beginner to Advanced
+ Practical Learning
+
+Phase 1: MongoDB Fundamentals
+Lesson	Topic	What you will learn
+1	Introduction to MongoDB	What is MongoDB, NoSQL, use cases
+2	SQL vs NoSQL	MongoDB vs PostgreSQL
+3	MongoDB Architecture	Database, Collections, Documents
+4	BSON	JSON vs BSON
+5	MongoDB Installation	MongoDB Community Server
+6	MongoDB Compass	GUI and database exploration
+7	MongoDB Shell (mongosh)	Working with MongoDB commands
+
+Phase 2: CRUD Operations
+Lesson	Topic	What you will learn
+8	Create Database	use databaseName
+9	Create Collection	db.createCollection()
+10	Insert Documents	insertOne(), insertMany()
+11	Read Documents	find(), findOne()
+12	Query Operators	$eq, $ne, $gt, $lt, $gte, $lte
+13	Logical Operators	$and, $or, $not, $nor
+14	Update Documents	updateOne(), updateMany()
+15	Update Operators	$set, $unset, $inc, $push, $pull
+16	Delete Documents	deleteOne(), deleteMany()
+17	Sorting and Limiting	sort(), limit(), skip()
+18	Projection	Selecting specific fields
+
+Phase 3: Intermediate MongoDB
+Lesson	Topic	What you will learn
+19	Embedded Documents	Nested objects
+20	Arrays	Working with array fields
+21	Array Query Operators	$in, $nin, $all, $elemMatch
+22	ObjectId	Understanding MongoDB IDs
+23	Schema Design	Designing document structures
+24	Relationships	One-to-One, One-to-Many, Many-to-Many
+25	Referencing	Using ObjectId references
+26	Embedding vs Referencing	When to use each approach
+27	Schema Validation	JSON Schema validation
+
+Phase 4: Advanced MongoDB
+Lesson	Topic	What you will learn
+28	Indexing	Single-field and compound indexes
+29	Unique Index	Preventing duplicate values
+30	Text Index	Full-text search
+31	TTL Index	Automatic document expiration
+32	Aggregation Framework	Aggregation pipeline
+33	Aggregation Stages	$match, $group, $project
+34	Advanced Aggregation	$lookup, $unwind, $sort
+35	Transactions	Multi-document transactions
+36	Replication	Replica sets
+37	Sharding	Horizontal scaling
+38	Performance Optimization	Explain plans and query optimization
+
+Phase 5: MongoDB with Node.js
+This phase is particularly important for backend development.
+Lesson	Topic	What you will learn
+39	MongoDB Node.js Driver	Connecting Node.js with MongoDB
+40	Mongoose Introduction	ODM and its benefits
+41	Mongoose Schema	Defining schemas
+42	Mongoose Models	Creating models
+43	Mongoose CRUD	CRUD using Mongoose
+44	Mongoose Validation	Required, enum, min, max
+45	Middleware / Hooks	Pre and post hooks
+46	Population	populate()
+47	Query Building	Filtering, sorting, pagination
+48	Error Handling	MongoDB and Mongoose errors
+49	Transactions with Mongoose	Session-based transactions
+
+Phase 6: Production-Level Concepts
+Lesson	Topic	What you will learn
+50	Authentication	JWT authentication with MongoDB
+51	Authorization	Role-based access control
+52	Security	NoSQL injection prevention
+53	Connection Pooling	Managing database connections
+54	Backup and Restore	mongodump, mongorestore
+55	MongoDB Atlas	Cloud database deployment
+56	Monitoring	MongoDB performance monitoring
+57	Change Streams	Listening to database changes
+58	Production Best Practices	Schema, indexes, security, performance

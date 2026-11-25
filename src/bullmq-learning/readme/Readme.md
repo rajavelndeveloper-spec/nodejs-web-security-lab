@@ -4267,3 +4267,529 @@ CREATE TABLE payments (
 - Understood the difference between learning demonstrations and production-ready idempotency.
 
 **Lesson 11 completed successfully.**
+
+# Lesson 16: BullMQ Production Setup
+
+## 1. Introduction
+
+The objective of this lesson is to prepare the existing BullMQ learning project for production environments.
+
+Topics covered:
+- Environment configuration
+- Centralized Redis configuration
+- Redis persistence and reliability
+- Producer and Worker connection management
+- Redis connection error handling
+- Automatic reconnection and recovery
+- Sandboxed processors for CPU-intensive tasks
+
+## 2. Environment Variables and Centralized Configuration
+
+### Why centralized configuration?
+
+Previously, Redis connection details were hardcoded in individual Queue and Worker files.
+
+Production applications may use different Redis hosts, ports, passwords and TLS settings.
+
+Centralized configuration avoids repeating connection details.
+
+### Dependencies
+
+```bash
+npm install dotenv
+```
+
+### .env
+
+```env
+NODE_ENV=development
+
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_USERNAME=
+REDIS_PASSWORD=
+REDIS_TLS=false
+```
+
+### config/redis.js
+
+```js
+import "dotenv/config";
+
+export const redisConnection = {
+  host: process.env.REDIS_HOST || "127.0.0.1",
+  port: Number(process.env.REDIS_PORT || 6379),
+  username: process.env.REDIS_USERNAME || undefined,
+  password: process.env.REDIS_PASSWORD || undefined,
+};
+```
+
+Queues and Workers import the centralized configuration instead of hardcoding Redis details.
+
+### .gitignore
+
+```gitignore
+node_modules/
+.env
+.env.*
+!.env.example
+```
+
+An `.env.example` file contains the required variable names without exposing actual credentials.
+
+**Practical work:**
+- Installed dotenv.
+- Created `.env`.
+- Created `config/redis.js`.
+- Updated Queue and Worker connection configurations.
+- Tested the email API and Worker.
+
+## 3. Redis Production Configuration
+
+### Why Redis production configuration?
+
+BullMQ stores job data and queue information in Redis. We need to protect queue data against unexpected restarts and memory eviction.
+
+### Docker Compose configuration
+
+```yaml
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: bullmq-redis
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:6379:6379"
+
+    volumes:
+      - redis_data:/data
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory-policy
+      - noeviction
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis_data:
+```
+
+### Important configurations
+
+| Configuration | Purpose |
+|---|---|
+| `restart: unless-stopped` | Restarts Redis after unexpected termination |
+| `appendonly yes` | Enables AOF persistence |
+| `appendfsync everysec` | Periodically writes AOF data to disk |
+| `maxmemory-policy noeviction` | Prevents Redis from evicting queue keys |
+| `healthcheck` | Checks Redis availability |
+| `redis_data` | Persists Redis data using a Docker volume |
+
+### Important Redis commands
+
+Start Redis:
+
+```bash
+docker compose up -d
+```
+
+Check container status:
+
+```bash
+docker compose ps
+```
+
+Check Redis connection:
+
+```bash
+docker exec -it bullmq-redis redis-cli ping
+```
+
+Expected:
+
+```text
+PONG
+```
+
+Verify AOF:
+
+```bash
+docker exec -it bullmq-redis redis-cli CONFIG GET appendonly
+```
+
+Verify fsync:
+
+```bash
+docker exec -it bullmq-redis redis-cli CONFIG GET appendfsync
+```
+
+Verify memory policy:
+
+```bash
+docker exec -it bullmq-redis redis-cli CONFIG GET maxmemory-policy
+```
+
+Expected values:
+
+```text
+appendonly: yes
+appendfsync: everysec
+maxmemory-policy: noeviction
+```
+
+**Important:** `noeviction` prevents arbitrary key eviction, but Redis can reject writes when it reaches its memory limit. Monitor memory usage and allocate sufficient capacity.
+
+## 4. Producer and Worker Redis Connections
+
+API producers and background Workers have different connection requirements.
+
+### Producer
+
+- Receives HTTP requests.
+- Adds jobs to Redis.
+- Should fail quickly when Redis is unavailable.
+
+### Worker
+
+- Processes background jobs.
+- Should wait for Redis to reconnect.
+- Should resume processing when Redis becomes available.
+
+### config/redis.js – Production connection configuration
+
+```js
+import "dotenv/config";
+
+const commonRedisConfig = {
+  host: process.env.REDIS_HOST || "127.0.0.1",
+  port: Number(process.env.REDIS_PORT || 6379),
+
+  username: process.env.REDIS_USERNAME || undefined,
+  password: process.env.REDIS_PASSWORD || undefined,
+
+  retryStrategy(times) {
+    return Math.min(times * 1000, 20000);
+  },
+
+  ...(process.env.REDIS_TLS === "true"
+    ? { tls: {} }
+    : {}),
+};
+
+export const queueRedisConnection = {
+  ...commonRedisConfig,
+  maxRetriesPerRequest: 3,
+  enableOfflineQueue: false,
+};
+
+export const workerRedisConnection = {
+  ...commonRedisConfig,
+  maxRetriesPerRequest: null,
+};
+```
+
+### Important options
+
+| Option | Meaning |
+|---|---|
+| `maxRetriesPerRequest: 3` | Limits retries for producer commands |
+| `maxRetriesPerRequest: null` | Allows worker commands to wait for Redis reconnection |
+| `enableOfflineQueue: false` | Prevents producer commands from being queued offline |
+| `retryStrategy` | Controls reconnection delay |
+| `tls` | Enables TLS when required by the Redis provider |
+
+### Queue usage
+
+```js
+import { Queue } from "bullmq";
+import { queueRedisConnection } from "../config/redis.js";
+
+export const emailQueue = new Queue("email-queue", {
+  connection: queueRedisConnection,
+});
+```
+
+### Worker usage
+
+```js
+import { Worker } from "bullmq";
+import { workerRedisConnection } from "./config/redis.js";
+
+const worker = new Worker(
+  "email-queue",
+  async (job) => {
+    console.log("Processing:", job.id);
+
+    return {
+      success: true,
+    };
+  },
+  {
+    connection: workerRedisConnection,
+  }
+);
+```
+
+Use the producer connection for Queue instances and the worker connection for Worker and QueueEvents instances.
+
+## 5. Redis Connection Error Handling
+
+Redis may become unavailable because of:
+- Container restarts
+- Network failures
+- Redis server crashes
+- Infrastructure maintenance
+
+### Queue error listener
+
+```js
+emailQueue.on("error", (error) => {
+  console.error("[EMAIL QUEUE ERROR]", error.message);
+});
+```
+
+### Worker error listener
+
+```js
+worker.on("error", (error) => {
+  console.error("[EMAIL WORKER ERROR]", error.message);
+});
+```
+
+### Job event listeners
+
+```js
+worker.on("completed", (job) => {
+  console.log(`Job ${job.id} completed`);
+});
+
+worker.on("failed", (job, error) => {
+  console.error(`Job ${job?.id} failed:`, error.message);
+});
+```
+
+Important distinction:
+
+- `error`: Infrastructure or worker-level error.
+- `failed`: A job processing attempt failed.
+
+A Redis connection error does not automatically mean that every job has failed.
+
+## 6. API Error Handling
+
+The API should handle job submission failures gracefully.
+
+Example:
+
+```js
+app.post("/send-email", async (req, res) => {
+  try {
+    const { email, name } = req.body;
+
+    const job = await emailQueue.add("welcome-email", {
+      email,
+      name,
+    });
+
+    res.status(201).json({
+      message: "Email job added successfully",
+      jobId: job.id,
+    });
+  } catch (error) {
+    console.error("Failed to add email job:", error.message);
+
+    res.status(503).json({
+      message: "Background job service is temporarily unavailable",
+      error: error.message,
+    });
+  }
+});
+```
+
+HTTP 503 means Service Unavailable.
+
+In a production application, distinguish Redis infrastructure errors from validation errors and other application errors before selecting the HTTP status code.
+
+## 7. Redis Failure and Recovery – Practical Scenario
+
+Test scenario:
+
+1. Started the API and Worker.
+2. Stopped Redis using Docker Compose.
+3. Tested job submission through Postman.
+4. Expected the API to return HTTP 503 when Redis was unavailable.
+5. Restarted Redis.
+6. Verified Redis connectivity using `redis-cli ping`.
+7. Retested job submission.
+8. Expected the Worker to resume normal processing.
+
+Commands:
+
+```bash
+docker compose stop redis
+```
+
+Restart:
+
+```bash
+docker compose start redis
+```
+
+Verify:
+
+```bash
+docker exec -it bullmq-redis redis-cli ping
+```
+
+**Important production consideration:**
+
+A failed API request does not always prove that Redis rejected the job. The job may have been accepted before the connection was interrupted. Blindly retrying can create duplicates.
+
+Use deterministic job IDs or persistent idempotency mechanisms when appropriate.
+
+## 8. Sandboxed Processors for CPU-intensive Tasks
+
+Sandboxed processors were also explored as part of production reliability.
+
+### Problem with normal CPU-intensive processing
+
+A synchronous CPU-intensive operation blocks the Node.js event loop.
+
+This prevents normal asynchronous work, including BullMQ lock renewal.
+
+Example:
+
+```js
+const start = Date.now();
+
+while (Date.now() - start < 15000) {
+  // CPU-intensive operation
+}
+```
+
+If the lock expires before renewal, BullMQ may detect the job as stalled.
+
+### Observed error
+
+```text
+CPU-intensive task finished!
+
+Error: Missing lock for job 2. moveToFinished
+```
+
+### Sandboxed processor
+
+Created:
+
+- `workers/processors/cpuProcessor.cjs`
+- `workers/sandboxWorker.js`
+
+Processor:
+
+```js
+module.exports = async function (job) {
+  console.log("Sandbox processor started:", job.id);
+
+  const start = Date.now();
+
+  while (Date.now() - start < 15000) {
+    // CPU-intensive work
+  }
+
+  console.log("Sandbox CPU task finished!");
+
+  return {
+    success: true,
+    taskName: job.data.taskName,
+    processedBy: "Sandbox processor",
+  };
+};
+```
+
+Worker:
+
+```js
+import { Worker } from "bullmq";
+
+const processorUrl = new URL(
+  "./processors/cpuProcessor.cjs",
+  import.meta.url
+);
+
+const worker = new Worker(
+  "stalled-queue",
+  processorUrl,
+  {
+    connection: workerRedisConnection,
+    lockDuration: 10000,
+    stalledInterval: 5000,
+    maxStalledCount: 1,
+  }
+);
+```
+
+The `.cjs` extension was used to explicitly identify the CommonJS processor in the project's ES-module environment.
+
+### Observed output
+
+```text
+Sandbox worker started...
+Sandbox worker active: 4
+Sandbox processor started: 4
+Sandbox CPU task finished!
+Sandbox worker completed: 4
+
+Result: {
+  success: true,
+  taskName: 'Heavy calculation',
+  processedBy: 'Sandbox processor'
+}
+```
+
+**Result:** The CPU-intensive operation completed successfully without losing the job lock in this experiment.
+
+Sandboxed processors run separately from the main worker process by default, allowing the main worker to continue handling BullMQ operations.
+
+## 9. Production Security Considerations
+
+- Do not expose Redis publicly.
+- Use Redis authentication and TLS when supported.
+- Keep credentials in environment variables or a secret manager.
+- Restrict Redis access to trusted application services.
+- Monitor Redis memory usage and connection count.
+- Keep `.env` out of Git.
+- Use persistent Redis storage.
+- Design processors to handle duplicate execution safely.
+
+## 10. Topics Remaining in Lesson 16
+
+The following topics are still pending:
+
+1. Graceful Shutdown – `worker.close()`, SIGINT and SIGTERM.
+2. Centralized Logging – Winston/Pino and structured logs.
+3. Job Monitoring and Alerts – Queue health, job counts and failure monitoring.
+4. Worker Scaling and Deployment – Multiple workers, concurrency and Docker deployment.
+5. Production Checklist – Security, reliability and deployment validation.
+
+## 11. Lesson 16 Progress Summary
+
+Covered:
+- Centralized environment configuration.
+- Redis persistence using AOF.
+- Redis memory policy and Docker healthchecks.
+- Separate producer and worker Redis connections.
+- Redis error handling and reconnection concepts.
+- API handling of Redis unavailability.
+- Sandboxed processors for CPU-intensive jobs.
+
+**Lesson 16 is still in progress.** Complete the remaining production topics before marking this lesson finished.
